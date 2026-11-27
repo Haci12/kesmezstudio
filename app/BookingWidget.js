@@ -58,11 +58,16 @@ export default function BookingWidget() {
   const [submissionStatus, setSubmissionStatus] = useState("");
 
   useEffect(() => {
+    const loadingTimeout = window.setTimeout(() => {
+      setAvailabilityStatus((status) => (status === "loading" ? "error" : status));
+    }, 8000);
     const today = getDateKey(new Date());
     setTodayKey(today);
     setMonthKey(today.slice(0, 7));
 
     fetchAvailability();
+
+    return () => window.clearTimeout(loadingTimeout);
   }, []);
 
   async function fetchAvailability() {
@@ -106,11 +111,10 @@ export default function BookingWidget() {
   );
   const times = selectedDate ? availability[selectedDate] || [] : [];
   const nextAvailableLabel = nextAvailableDate
-    ? formatDate(nextAvailableDate, {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-      })
+    ? `${formatDate(nextAvailableDate, { weekday: "long" })} ${formatDate(
+        nextAvailableDate,
+        { day: "numeric", month: "long" },
+      )}`
     : "";
 
   function moveMonth(offset) {
@@ -165,7 +169,7 @@ export default function BookingWidget() {
       }
 
       setSubmissionStatus("success");
-      setSubmissionMessage(result.message || "Ihre Buchungsanfrage wurde gesendet.");
+      setSubmissionMessage(result.message || "Der Termin wurde in den Kalender eingetragen.");
       setSelectedTime("");
       setPrivacyAccepted(false);
       form.reset();
@@ -180,7 +184,9 @@ export default function BookingWidget() {
 
   const monthLabel = monthKey
     ? formatDate(`${monthKey}-01`, { month: "long", year: "numeric" })
-    : "Kalender lädt …";
+    : availabilityStatus === "error"
+      ? "Termine nicht geladen"
+      : "Kalender lädt …";
 
   return (
     <section id="buchung" className="booking-section wrap">
@@ -265,12 +271,10 @@ export default function BookingWidget() {
                   disabled={!available}
                   aria-pressed={isSelected}
                   aria-current={isToday ? "date" : undefined}
-                  aria-label={formatDate(date, {
-                    weekday: "long",
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                  })}
+                  aria-label={`${formatDate(date, { weekday: "long" })} ${formatDate(
+                    date,
+                    { day: "numeric", month: "long", year: "numeric" },
+                  )}`}
                   onClick={() => {
                     setSelectedDate(date);
                     setSelectedTime("");
@@ -327,20 +331,20 @@ export default function BookingWidget() {
                 {availabilityStatus === "loading"
                   ? "Verfügbare Zeiten werden geladen …"
                   : availabilityStatus === "error"
-                    ? "Die verfügbaren Zeiten konnten nicht geladen werden. Bitte laden Sie die Seite neu oder kontaktieren Sie uns."
+                    ? "Die Termine konnten nicht geladen werden. Bitte versuchen Sie es später erneut oder schreiben Sie an info@kesmezstudio.de."
                     : "Wählen Sie zuerst einen verfügbaren Tag."}
               </p>
               {availabilityStatus === "ready" && nextAvailableDate && (
                 <button
                   className="next-available-button"
                   type="button"
-                  aria-label={`Nächster freier Termin: ${nextAvailableLabel} auswählen`}
+                  aria-label={`Nächste freie Zeit am ${nextAvailableLabel} auswählen`}
                   onClick={() => {
                     setSelectedDate(nextAvailableDate);
                     setSelectedTime("");
                   }}
                 >
-                  Nächster freier Termin: {nextAvailableLabel} <span aria-hidden="true">→</span>
+                  Nächste freie Zeit am {nextAvailableLabel} auswählen
                 </button>
               )}
             </div>
@@ -355,7 +359,7 @@ export default function BookingWidget() {
             onSubmit={submitBooking}
             onInvalidCapture={() => {
               setSubmissionStatus("error");
-              setSubmissionMessage("Bitte prüfen Sie Name und E-Mail-Adresse und füllen Sie alle Pflichtfelder aus.");
+              setSubmissionMessage("Bitte prüfen Sie Name und E‑Mail-Adresse und füllen Sie alle Pflichtfelder aus.");
             }}
           >
             <label>
@@ -373,7 +377,7 @@ export default function BookingWidget() {
             </label>
 
             <label>
-              E-Mail-Adresse
+              E‑Mail-Adresse
               <input
                 type="email"
                 name="email"
@@ -406,8 +410,13 @@ export default function BookingWidget() {
               type="submit"
               disabled={!selectedTime || !privacyAccepted || submitting}
             >
-              {submitting ? "Buchung wird gesendet …" : "Erstgespräch buchen"}
+              {submitting ? "Buchung wird gesendet" : "Erstgespräch buchen"}
             </button>
+
+            {/* TODO: Klären, ob das Gespräch per Video oder Telefon stattfindet. */}
+            <p className="booking-note booking-meeting-note">
+              Das Gespräch findet per [TODO: Video/Telefon] statt.
+            </p>
 
             {!selectedTime ? (
               <p className="booking-note booking-submit-hint">

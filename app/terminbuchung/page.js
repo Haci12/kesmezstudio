@@ -1,8 +1,8 @@
 import BookingWidget from "../BookingWidget";
 
 export const metadata = {
-  title: "Erstgespräch anfragen | Kesmez Studio",
-  description: "Wählen Sie direkt auf der Webseite ein unverbindliches Erstgespräch.",
+  title: "Erstgespräch buchen | Kesmez Studio",
+  description: "Buchen Sie Ihr kostenloses, unverbindliches 45-minütiges Erstgespräch direkt auf der Webseite.",
 };
 
 export default function BookingRequestPage() {
@@ -19,6 +19,12 @@ export default function BookingRequestPage() {
       </header>
 
       <main>
+        <noscript>
+          <p className="booking-noscript">
+            Für die Buchung muss JavaScript aktiviert sein. Schreiben Sie an{" "}
+            <a href="mailto:info@kesmezstudio.de">info@kesmezstudio.de</a>.
+          </p>
+        </noscript>
         <BookingWidget />
       </main>
     </>

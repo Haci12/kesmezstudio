@@ -15,7 +15,10 @@ export default function PrivacyPage() {
         </Link>
         <nav aria-label="Hauptnavigation">
           <Link href="/#pakete">Pakete</Link>
-          <Link href="/terminbuchung/">Erstgespräch</Link>
+          <Link href="/terminbuchung/" className="pill dark" aria-label="Erstgespräch buchen">
+            <span className="nav-cta-full">Erstgespräch buchen</span>
+            <span className="nav-cta-short" aria-hidden="true">Termin buchen</span>
+          </Link>
         </nav>
       </header>
       <main className="doc">

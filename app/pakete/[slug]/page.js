@@ -34,8 +34,9 @@ export default async function PackageDetailPage({ params }) {
         <nav aria-label="Hauptnavigation">
           <Link href="/#pakete">Pakete</Link>
           <Link href="/#ueber-mich">Über mich</Link>
-          <Link href="/terminbuchung/" className="pill dark">
-            Erstgespräch
+          <Link href="/terminbuchung/" className="pill dark" aria-label="Erstgespräch buchen">
+            <span className="nav-cta-full">Erstgespräch buchen</span>
+            <span className="nav-cta-short" aria-hidden="true">Termin buchen</span>
           </Link>
         </nav>
       </header>
@@ -64,7 +65,7 @@ export default async function PackageDetailPage({ params }) {
               {studioPackage.priceNote} · {studioPackage.maintenance}
             </p>
             <Link className="pill accent package-price-cta" href="/terminbuchung/">
-              Erstgespräch buchen
+              Kostenloses Erstgespräch buchen
             </Link>
             <Link className="package-compare-link" href="/#pakete">
               Alle Pakete vergleichen
@@ -90,12 +91,18 @@ export default async function PackageDetailPage({ params }) {
                 <h2>Das ist enthalten</h2>
                 {studioPackage.includesFrom && (
                   <p className="package-includes-note">
-                    Alles aus dem Paket {studioPackage.includesFrom}
+                    Alles aus {studioPackage.includesFrom}
+                    {studioPackage.includesFrom === "Buchung" && " (inkl. Start)"}
                   </p>
                 )}
                 <ul className="package-feature-list">
-                  {studioPackage.features.map((feature) => (
-                    <li key={feature}>{feature}</li>
+                  {studioPackage.added.map((feature) => (
+                    <li key={feature}>
+                      {studioPackage.slug !== "start" && (
+                        <span className="new-feature-label">Neu</span>
+                      )}
+                      {feature}
+                    </li>
                   ))}
                 </ul>
               </section>

@@ -4,6 +4,7 @@
   --muted: #5b574e;
   --soft: #3a372f;
   --accent: #ff4f2e;
+  --accent-soft: var(--sand);
   --sand: #dad3c4;
   --light: #b9b3a6;
   --line: #6b665a;
@@ -31,6 +32,7 @@ h1, h2, h3 { font-family: var(--font-head), sans-serif; margin: 0; }
 .logo span { font-weight: 500; }
 .logo i { font-style: normal; color: var(--accent); }
 .nav nav { display: flex; flex-wrap: wrap; gap: 28px; align-items: center; font-size: 15px; font-weight: 500; }
+.nav-cta-short { display: none; }
 
 /* Buttons */
 .pill { display: inline-block; padding: 15px 28px; border-radius: 999px; font-weight: 500; }
@@ -114,6 +116,8 @@ h1 { font-size: clamp(40px, 5vw, 68px); line-height: 1.02; letter-spacing: -1.5p
 .booking-submit { justify-self: start; }
 .booking-submit:disabled { cursor: not-allowed; opacity: .65; }
 .booking-note { margin: 0; color: var(--muted); font-size: 14px; }
+.booking-noscript { max-width: 1200px; margin: 16px auto 0; padding: 0 32px; }
+.booking-noscript a { text-decoration: underline; text-underline-offset: 3px; }
 .booking-feedback { grid-column: 1 / -1; margin: 0; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: #fff; color: var(--ink); font-size: 15px; font-weight: 600; }
 .booking-feedback.pending { border-color: var(--line); background: #f2efe8; }
 .booking-feedback.success { border-color: #537d56; background: #edf5ed; color: #173d20; }
@@ -144,17 +148,47 @@ h1 { font-size: clamp(40px, 5vw, 68px); line-height: 1.02; letter-spacing: -1.5p
 .package-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .package-card-heading h3 { margin: 0 0 8px; }
 .package-badge { flex: 0 0 auto; border-radius: 999px; padding: 5px 10px; background: var(--accent); color: var(--ink); font-size: 13px; font-weight: 700; }
-.package-card .card-lead { min-height: 48px; }
-.package-card .package-feature-list { margin-bottom: 28px; padding-left: 20px; }
-.package-feature-list li::marker { color: var(--accent); }
+.package-card .card-lead { min-height: 0; margin-bottom: 20px; }
+.package-card:not(.dark) .card-lead,
+.package-card:not(.dark) .package-price-note,
+.package-card:not(.dark) .wartung { color: var(--soft); }
+.package-card .package-feature-list { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; line-height: 1.5; }
+.package-card .package-feature-list li { display: grid; grid-template-columns: 1.1em minmax(0, 1fr); column-gap: 8px; align-items: start; }
+.package-feature-marker { color: var(--accent); font-weight: 700; line-height: 1.5; }
+.package-inherited-feature { font-weight: 700; }
+.package-added-heading { margin-top: 2px; }
+.new-feature-label { display: inline-block; width: fit-content; border-radius: 999px; padding: 2px 8px; background: var(--accent); color: var(--ink); font-size: 11px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
 .package-card-footer { display: flex; flex-direction: column; align-items: stretch; margin-top: auto; padding-top: 12px; }
 .package-card .preis { margin-top: 0; }
 .package-price-note { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 .package-card.dark .package-price-note { color: var(--light); }
 .package-card .wartung { min-height: 44px; margin-top: 4px; font-size: 14px; }
-.package-card-cta { display: flex; min-height: 48px; align-items: center; justify-content: center; margin-top: 8px; text-align: center; }
+.package-card-cta { display: flex; min-height: 48px; align-items: center; justify-content: center; margin-top: 8px; padding-right: 12px; padding-left: 12px; font-size: 15px; text-align: center; white-space: nowrap; }
 .package-details-link { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 6px; margin-top: 4px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 .package-card.dark .package-details-link { color: var(--ground); }
+.package-comparison { margin-top: 48px; }
+.package-comparison .h2 { margin-bottom: 20px; font-size: clamp(30px, 3vw, 42px); }
+.package-comparison-scroll { width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; border: 2px solid var(--ink); border-radius: 24px; }
+.package-comparison-table { width: 100%; min-width: 720px; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.comparison-feature-column { width: 28%; }
+.comparison-package-column { width: 24%; }
+.package-comparison-table th, .package-comparison-table td { border-bottom: 1px solid var(--sand); padding: 14px 16px; text-align: left; vertical-align: middle; }
+.package-comparison-table thead th { background: var(--ground); font-weight: 700; }
+.package-comparison-table thead th:not(:first-child), .package-comparison-table tbody td { text-align: center; }
+.package-comparison-table tbody th { position: sticky; left: 0; z-index: 1; background: var(--ground); font-weight: 400; }
+.package-comparison-table thead th:first-child { position: sticky; left: 0; z-index: 2; }
+.package-comparison-table tbody tr:last-child th, .package-comparison-table tbody tr:last-child td { border-bottom: 0; }
+.package-comparison-table td { overflow-wrap: anywhere; }
+.package-comparison-table .comparison-new-cell { background: var(--accent-soft); }
+.comparison-check, .comparison-unavailable { display: inline-grid; width: 24px; height: 24px; place-items: center; color: var(--ink); font-weight: 700; }
+.comparison-unavailable { color: var(--muted); }
+.comparison-change-note { display: block; margin-top: 4px; color: var(--soft); font-size: 13px; }
+.comparison-book-button { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; padding: 8px 12px; font-size: 14px; white-space: nowrap; }
+.package-card-cta, .package-feature-list { min-width: 0; }
+.contact-followup { margin: 18px 0 0; color: var(--ground); }
+.contact-followup a { text-decoration: underline; text-underline-offset: 3px; }
+.sample { color: var(--ground); }
+.muted-light { color: var(--light); }
 
 /* Paketdetails */
 .package-detail-page { padding-top: 24px; padding-bottom: 88px; }
@@ -251,6 +285,9 @@ h1 { font-size: clamp(40px, 5vw, 68px); line-height: 1.02; letter-spacing: -1.5p
 }
 
 @media (max-width: 360px) {
+  .nav-cta-full { display: none; }
+  .nav-cta-short { display: inline; }
+  .nav .pill.dark { padding: 10px 14px; }
   .booking-section.wrap { padding-right: 0; padding-left: 0; }
   .booking-widget { padding: 14px; border-radius: 0; }
   .calendar-step { margin-right: -14px; margin-left: -14px; padding-right: 14px; padding-left: 14px; }
