@@ -3,6 +3,11 @@ declare(strict_types=1);
 
 const BOOKING_TIME_ZONE = 'Europe/Paris';
 const BOOKING_LENGTH_MINUTES = 45;
+const BOOKING_MAX_DAYS_AHEAD = 30;
+const LIMIT_ATTEMPTS_PER_IP_PER_HOUR = 10;
+const LIMIT_BOOKINGS_PER_IP_PER_DAY = 2;
+const LIMIT_BOOKINGS_TOTAL_PER_DAY = 5;
+const AVAILABILITY_CACHE_SECONDS = 60;
 const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -53,7 +58,8 @@ function loadBookingConfig(): array
         $candidate = rtrim($directory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'calendar-service-account.json';
         if (is_file($candidate)) {
             if (!is_readable($candidate)) {
-                throw new BookingApiException('Die Kalender-Schlüsseldatei ist vorhanden, aber für PHP nicht lesbar.', 503);
+                error_log('Kesmez Studio booking endpoint: calendar-service-account.json is not readable for PHP.');
+                throw new BookingApiException('Die Buchung ist gerade nicht erreichbar.', 503);
             }
 
             $accountDirectory = $directory;
@@ -64,7 +70,7 @@ function loadBookingConfig(): array
 
     if ($accountDirectory === null || $credentialPath === null) {
         error_log('Kesmez Studio booking endpoint: calendar-service-account.json was not found in the account directory candidates.');
-        throw new BookingApiException('Die Kalender-Schlüsseldatei wurde im Hetzner-Home-Verzeichnis nicht gefunden.', 503);
+        throw new BookingApiException('Die Buchung ist gerade nicht erreichbar.', 503);
     }
 
     $settingsPath = rtrim($accountDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'calendar-config.php';
@@ -87,7 +93,7 @@ function loadBookingConfig(): array
         throw new BookingApiException('Die Kalenderverbindung ist noch nicht vollständig eingerichtet.', 503);
     }
 
-    return [$credentials, (string) $settings['calendar_id'], $accountDirectory];
+    return [$credentials, (string) $settings['calendar_id'], $accountDirectory, $settings];
 }
 
 function googleAccessToken(array $credentials): string
@@ -251,12 +257,12 @@ function getAvailability(string $calendarId, array $credentials): array
 {
     $zone = new DateTimeZone(BOOKING_TIME_ZONE);
     $today = new DateTimeImmutable('today', $zone);
-    $lastDay = $today->modify('+30 days');
-    $busyTimes = getFreeBusy($calendarId, $credentials, $today, $lastDay->modify('+1 day'));
-    $now = new DateTimeImmutable('now', $zone);
+    $firstDay = $today->modify('+1 day'); // keine Buchung am selben Tag
+    $lastDay = $today->modify('+' . BOOKING_MAX_DAYS_AHEAD . ' days');
+    $busyTimes = getFreeBusy($calendarId, $credentials, $firstDay, $lastDay->modify('+1 day'));
     $availability = [];
 
-    for ($date = $today; $date <= $lastDay; $date = $date->modify('+1 day')) {
+    for ($date = $firstDay; $date <= $lastDay; $date = $date->modify('+1 day')) {
         $window = bookingWindow($date);
         if ($window === null) {
             continue;
@@ -267,7 +273,7 @@ function getAvailability(string $calendarId, array $credentials): array
             $start = $date->setTime(intdiv($minute, 60), $minute % 60);
             $end = $start->modify('+' . BOOKING_LENGTH_MINUTES . ' minutes');
 
-            if ($start <= $now || overlapsBusyTime($start, $end, $busyTimes)) {
+            if (overlapsBusyTime($start, $end, $busyTimes)) {
                 continue;
             }
 
@@ -282,13 +288,133 @@ function getAvailability(string $calendarId, array $credentials): array
     return $availability;
 }
 
-function checkSameOrigin(): void
+function getCachedAvailability(string $calendarId, array $credentials, string $accountDirectory): array
 {
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-    if ($origin === '') {
+    // Schützt das Google-Kontingent, wenn jemand die Abfrage massenhaft aufruft.
+    $path = $accountDirectory . '/calendar-availability.json';
+    $day = (new DateTimeImmutable('today', new DateTimeZone(BOOKING_TIME_ZONE)))->format('Y-m-d');
+    $cached = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+
+    if (
+        is_array($cached) && is_array($cached['availability'] ?? null) &&
+        ($cached['day'] ?? '') === $day &&
+        ($cached['created'] ?? 0) > time() - AVAILABILITY_CACHE_SECONDS
+    ) {
+        return $cached['availability'];
+    }
+
+    $availability = getAvailability($calendarId, $credentials);
+    file_put_contents($path, json_encode([
+        'day' => $day,
+        'created' => time(),
+        'availability' => $availability,
+    ]), LOCK_EX);
+
+    return $availability;
+}
+
+/**
+ * Liest und schreibt die Zähler für den Spamschutz. Gespeichert werden nur
+ * Hashwerte von IP und E-Mail, abgelaufene Einträge werden entfernt.
+ */
+function withLimitState(string $accountDirectory, callable $callback): void
+{
+    $handle = fopen($accountDirectory . '/calendar-booking-state.json', 'c+');
+    if ($handle === false || !flock($handle, LOCK_EX)) {
+        throw new RuntimeException('Could not open the booking limit state.');
+    }
+
+    try {
+        $state = json_decode((string) stream_get_contents($handle), true);
+        $state = is_array($state) ? $state : [];
+        $now = time();
+        $state['attempts'] = array_values(array_filter($state['attempts'] ?? [], function ($entry) use ($now) {
+            return $entry['at'] > $now - 3600;
+        }));
+        $state['bookings'] = array_values(array_filter($state['bookings'] ?? [], function ($entry) use ($now) {
+            return $entry['at'] > $now - 86400;
+        }));
+        $state['emails'] = array_filter($state['emails'] ?? [], function ($until) use ($now) {
+            return $until > $now;
+        });
+
+        $callback($state);
+
+        $json = json_encode($state);
+        if (!ftruncate($handle, 0) || !rewind($handle) || fwrite($handle, $json) !== strlen($json)) {
+            throw new RuntimeException('Could not store the booking limit state.');
+        }
+    } finally {
+        flock($handle, LOCK_UN);
+        fclose($handle);
+    }
+}
+
+/**
+ * Prüft per DNS, ob die Domain der Adresse E-Mails empfangen kann. Ob das
+ * Postfach existiert, lässt sich so nicht feststellen.
+ */
+function emailDomainAcceptsMail(string $email): bool
+{
+    $domain = substr((string) strrchr($email, '@'), 1) . '.';
+    $mxRecords = @dns_get_record($domain, DNS_MX);
+    if ($mxRecords === false) {
+        return true; // DNS gestört: echte Interessierte nicht abweisen
+    }
+    if ($mxRecords !== []) {
+        foreach ($mxRecords as $record) {
+            if (!in_array($record['target'] ?? '', ['', '.'], true)) {
+                return true;
+            }
+        }
+        return false; // "Null MX": die Domain nimmt ausdrücklich keine E-Mails an
+    }
+
+    // Ohne MX-Eintrag wird laut Standard direkt an die Domain zugestellt.
+    return @dns_get_record($domain, DNS_A) !== [] || @dns_get_record($domain, DNS_AAAA) !== [];
+}
+
+function clientIpHash(string $secret): string
+{
+    $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $packed = @inet_pton($ip);
+    if ($packed !== false && strlen($packed) === 16) {
+        $ip = bin2hex(substr($packed, 0, 8)); // IPv6: ein Anschluss hat meist ein ganzes /64-Netz
+    }
+
+    return hash_hmac('sha256', 'ip:' . $ip, $secret);
+}
+
+function sendBookingNotification(array $settings, string $calendarId, string $name, string $email, DateTimeImmutable $start): void
+{
+    $recipient = (string) ($settings['notify_email'] ?? $calendarId);
+    if (filter_var($recipient, FILTER_VALIDATE_EMAIL) === false) {
+        error_log('Kesmez Studio booking endpoint: notify_email is missing or invalid.');
         return;
     }
 
+    $headers = [
+        'MIME-Version' => '1.0',
+        'Content-Type' => 'text/plain; charset=UTF-8',
+        'Content-Transfer-Encoding' => 'base64',
+        'Reply-To' => $email,
+    ];
+    $sender = (string) ($settings['mail_from'] ?? '');
+    if (filter_var($sender, FILTER_VALIDATE_EMAIL) !== false) {
+        $headers['From'] = 'Kesmez Studio <' . $sender . '>';
+    }
+
+    $subject = 'Neue Buchung: Erstgespräch am ' . $start->format('d.m.Y, H:i') . ' Uhr';
+    $text = "Neues Erstgespräch gebucht.\n\nTermin: " . $start->format('d.m.Y, H:i') . " Uhr\nName: " . $name . "\nE-Mail: " . $email . "\n";
+
+    if (!mail($recipient, '=?UTF-8?B?' . base64_encode($subject) . '?=', chunk_split(base64_encode($text)), $headers)) {
+        error_log('Kesmez Studio booking endpoint: the notification email could not be sent.');
+    }
+}
+
+function checkSameOrigin(): void
+{
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
     $originHost = strtolower((string) parse_url($origin, PHP_URL_HOST));
     $requestHost = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
     $requestHost = preg_replace('/:\\d+$/', '', $requestHost);
@@ -298,12 +424,22 @@ function checkSameOrigin(): void
     }
 }
 
-function createBooking(array $request, string $calendarId, array $credentials, string $accountDirectory): void
+function createBooking(array $request, string $calendarId, array $credentials, string $accountDirectory, array $settings): void
 {
     $name = isset($request['name']) && is_string($request['name']) ? trim($request['name']) : '';
     $email = isset($request['email']) && is_string($request['email']) ? trim($request['email']) : '';
     $dateValue = isset($request['date']) && is_string($request['date']) ? $request['date'] : '';
     $timeValue = isset($request['time']) && is_string($request['time']) ? $request['time'] : '';
+
+    // Unsichtbares Feld: Menschen lassen es leer, einfache Bots füllen es aus.
+    if (($request['contact_reference'] ?? '') !== '') {
+        throw new BookingApiException('Die Buchung konnte nicht angenommen werden.', 400);
+    }
+
+    // Google Kalender stellt HTML und Links dar, deshalb sind beide im Namen nicht erlaubt.
+    if (preg_match('~[<>\x00-\x1F\x7F]|://|www\.~i', $name)) {
+        throw new BookingApiException('Bitte geben Sie nur Ihren Namen ein.', 400);
+    }
 
     if (
         strlen($name) < 2 || strlen($name) > 360 ||
@@ -318,7 +454,11 @@ function createBooking(array $request, string $calendarId, array $credentials, s
     $zone = new DateTimeZone(BOOKING_TIME_ZONE);
     $date = DateTimeImmutable::createFromFormat('!Y-m-d', $dateValue, $zone);
     $today = new DateTimeImmutable('today', $zone);
-    $lastDay = $today->modify('+30 days');
+    $lastDay = $today->modify('+' . BOOKING_MAX_DAYS_AHEAD . ' days');
+
+    if ($date !== false && $date->format('Y-m-d') === $today->format('Y-m-d')) {
+        throw new BookingApiException('Am selben Tag ist keine Buchung möglich. Bitte wählen Sie einen späteren Tag.', 400);
+    }
 
     if ($date === false || $date->format('Y-m-d') !== $dateValue || $date < $today || $date > $lastDay) {
         throw new BookingApiException('Dieser Tag liegt nicht im Buchungszeitraum.', 400);
@@ -342,10 +482,24 @@ function createBooking(array $request, string $calendarId, array $credentials, s
         $start < $firstSlot ||
         ($hour * 60 + $minute - $window[0] * 60) % 45 !== 0 ||
         $end->format('Y-m-d') !== $dateValue ||
-        ((int) $end->format('G') * 60 + (int) $end->format('i')) > $window[1] * 60 ||
-        $start <= new DateTimeImmutable('now', $zone)
+        ((int) $end->format('G') * 60 + (int) $end->format('i')) > $window[1] * 60
     ) {
         throw new BookingApiException('Diese Uhrzeit ist nicht mehr verfügbar.', 400);
+    }
+
+    $secret = hash('sha256', $credentials['private_key']);
+    $ipHash = clientIpHash($secret);
+    $emailHash = hash_hmac('sha256', 'email:' . strtolower($email), $secret);
+
+    withLimitState($accountDirectory, function (array &$state) use ($ipHash) {
+        if (count(array_keys(array_column($state['attempts'], 'ip'), $ipHash, true)) >= LIMIT_ATTEMPTS_PER_IP_PER_HOUR) {
+            throw new BookingApiException('Zu viele Versuche. Bitte versuchen Sie es später erneut.', 429);
+        }
+        $state['attempts'][] = ['ip' => $ipHash, 'at' => time()];
+    });
+
+    if (!emailDomainAcceptsMail($email)) {
+        throw new BookingApiException('Diese E-Mail-Adresse kann keine Nachrichten empfangen. Bitte prüfen Sie die Schreibweise.', 400);
     }
 
     $lock = fopen($accountDirectory . '/calendar-booking.lock', 'c');
@@ -354,6 +508,18 @@ function createBooking(array $request, string $calendarId, array $credentials, s
     }
 
     try {
+        withLimitState($accountDirectory, function (array &$state) use ($ipHash, $emailHash) {
+            if (isset($state['emails'][$emailHash])) {
+                throw new BookingApiException('Für diese E-Mail-Adresse ist bereits ein Termin gebucht. Bitte schreiben Sie uns, wenn Sie ihn ändern möchten.', 429);
+            }
+            if (
+                count($state['bookings']) >= LIMIT_BOOKINGS_TOTAL_PER_DAY ||
+                count(array_keys(array_column($state['bookings'], 'ip'), $ipHash, true)) >= LIMIT_BOOKINGS_PER_IP_PER_DAY
+            ) {
+                throw new BookingApiException('Zurzeit sind keine weiteren Online-Buchungen möglich. Bitte versuchen Sie es morgen erneut oder schreiben Sie uns eine E-Mail.', 429);
+            }
+        });
+
         $busyTimes = getFreeBusy($calendarId, $credentials, $start, $end);
         if (overlapsBusyTime($start, $end, $busyTimes)) {
             throw new BookingApiException('Dieser Termin wurde gerade vergeben. Bitte wählen Sie eine andere Uhrzeit.', 409);
@@ -374,18 +540,26 @@ function createBooking(array $request, string $calendarId, array $credentials, s
         ];
         $eventUrl = 'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($calendarId) . '/events?sendUpdates=all';
         googleCalendarRequest('POST', $eventUrl, $credentials, $event);
+
+        withLimitState($accountDirectory, function (array &$state) use ($ipHash, $emailHash, $end) {
+            $state['bookings'][] = ['ip' => $ipHash, 'at' => time()];
+            $state['emails'][$emailHash] = $end->getTimestamp();
+        });
+        @unlink($accountDirectory . '/calendar-availability.json');
     } finally {
         flock($lock, LOCK_UN);
         fclose($lock);
     }
+
+    sendBookingNotification($settings, $calendarId, $name, $email, $start);
 }
 
 try {
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-    [$credentials, $calendarId, $accountDirectory] = loadBookingConfig();
+    [$credentials, $calendarId, $accountDirectory, $settings] = loadBookingConfig();
 
     if ($method === 'GET' && ($_GET['action'] ?? '') === 'availability') {
-        respond(200, ['availability' => getAvailability($calendarId, $credentials)]);
+        respond(200, ['availability' => getCachedAvailability($calendarId, $credentials, $accountDirectory)]);
     }
 
     if ($method !== 'POST') {
@@ -403,7 +577,7 @@ try {
         throw new BookingApiException('Die Anfrage konnte nicht gelesen werden.', 400);
     }
 
-    createBooking($request, $calendarId, $credentials, $accountDirectory);
+    createBooking($request, $calendarId, $credentials, $accountDirectory, $settings);
     respond(201, ['message' => 'Der Termin wurde in den Kalender eingetragen.']);
 } catch (BookingApiException $error) {
     respond($error->httpStatus, ['message' => $error->getMessage()]);

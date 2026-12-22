@@ -9,4 +9,6 @@ dist/
 /calendar-service-account.json
 /calendar-config.php
 /calendar-booking.lock
+/calendar-booking-state.json
+/calendar-availability.json
 /private/calendar-config.php

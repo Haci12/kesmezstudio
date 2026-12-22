@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getCumulativeFeatures, packages } from "../lib/packages";
+import { packageComparisonFootnotes, packageComparisonRows, packages, PRICE_NOTE } from "../lib/packages";
 
 const EMAIL = "info@kesmezstudio.de"; // später durch die tatsächliche Kontaktadresse ersetzen
 const schritte = [
@@ -9,11 +9,11 @@ const schritte = [
   },
   {
     titel: "Umsetzung und Abnahme",
-    text: "Ich baue Ihre Webseite und zeige Ihnen früh einen Entwurf. Sie geben Rückmeldung, wir feilen nach, und erst wenn Sie zufrieden sind, geht die Seite online.",
+    text: "Ich baue Ihre Webseite und zeige Ihnen früh einen Entwurf. Drei Korrekturrunden sind im Preis enthalten. Fehler von mir behebe ich kostenlos, sie zählen nicht als Runde. Nach Ihrer Freigabe geht die Seite online.",
   },
   {
-    titel: "Betreuung",
-    text: "Auch nach dem Start bleibe ich Ihre feste Ansprechperson. Auf Wunsch übernehme ich die laufende Pflege: Aktualisierungen, Datensicherung und kleine Änderungen.",
+    titel: "Übergabe",
+    text: "Sie bekommen eine Einweisung in Ihre fertige Webseite. Ab dem Paket Termin pflegen Sie Ihre Inhalte selbst. Wenn später etwas nicht funktioniert oder Sie etwas ändern möchten, melden Sie sich einfach bei mir.",
   },
 ];
 export default function Home() {
@@ -91,14 +91,14 @@ export default function Home() {
                     <span className="package-badge">{studioPackage.badge}</span>
                   )}
                 </div>
-                <p className="card-lead">{studioPackage.subtitle}</p>
+                <p className="card-lead">{studioPackage.tagline}</p>
                 <ul className="package-feature-list">
                   {studioPackage.includesFrom && (
                     <li className="package-inherited-feature">
                       <span className="package-feature-marker" aria-hidden="true">✓</span>
                       <span>
-                        Alles aus {studioPackage.includesFrom}
-                        {studioPackage.includesFrom === "Buchung" && " (inkl. Start)"}
+                        Alles aus {packages.find((item) => item.slug === studioPackage.includesFrom)?.name}
+                        {studioPackage.includesFrom === "termin" && " (inkl. Start)"}
                       </span>
                     </li>
                   )}
@@ -108,10 +108,10 @@ export default function Home() {
                       <span className="new-feature-label">Neu dazu:</span>
                     </li>
                   )}
-                  {studioPackage.added.map((feature) => (
-                    <li className="package-feature-item" key={feature}>
+                  {studioPackage.features.map((feature) => (
+                    <li className="package-feature-item" key={feature.title}>
                       <span className="package-feature-marker" aria-hidden="true">•</span>
-                      <span>{feature}</span>
+                      <span>{feature.title}</span>
                     </li>
                   ))}
                 </ul>
@@ -119,8 +119,7 @@ export default function Home() {
                   <p className="preis">
                     ab {studioPackage.priceFrom.toLocaleString("de-DE")} €
                   </p>
-                  <p className="package-price-note">netto · einmalig</p>
-                  <p className="wartung">{studioPackage.maintenance}</p>
+                  <p className="package-price-note">{PRICE_NOTE}</p>
                   <Link className="pill accent package-card-cta" href="/terminbuchung/">
                     Erstgespräch buchen
                   </Link>
@@ -133,6 +132,10 @@ export default function Home() {
           </div>
           <section className="package-comparison" aria-labelledby="package-comparison-title">
             <h2 id="package-comparison-title" className="h2">Was ist in welchem Paket?</h2>
+            <p className="comparison-legend">
+              <span className="comparison-highlight-swatch" aria-hidden="true" />
+              Hinterlegt = neu oder erweitert gegenüber dem vorherigen Paket.
+            </p>
             <div className="package-comparison-scroll" tabIndex={0} aria-label="Paketvergleich, horizontal scrollbar">
               <table className="package-comparison-table">
                 <colgroup>
@@ -150,46 +153,63 @@ export default function Home() {
                   </tr>
                 </thead>
                 <tbody>
-                  {[...new Set(packages.flatMap(getCumulativeFeatures))].map((feature) => {
-                    const firstAddedPackage = packages.find((item) => item.added.includes(feature));
+                  {packageComparisonRows.map((row) => (
+                    <tr key={row.title}>
+                      <th scope="row">{row.title}</th>
+                      {packages.map((studioPackage) => {
+                        const value = row.values[studioPackage.slug];
+                        const isIcon = value === "✓" || value === "—";
+                        const footnoteIndex = packageComparisonFootnotes.findIndex(
+                          (footnote) => footnote.id === row.id,
+                        );
+                        const needsFootnote = footnoteIndex >= 0 && (
+                          row.id !== "unterseiten" || studioPackage.slug === "praxis-plus"
+                        );
+                        const isHighlighted = row.highlightedPackage === studioPackage.slug
+                          || row.highlightedPackages?.includes(studioPackage.slug);
 
-                    return (
-                      <tr key={feature}>
-                        <th scope="row">{feature}</th>
-                        {packages.map((studioPackage) => {
-                          const included = getCumulativeFeatures(studioPackage).includes(feature);
-                          const change = (studioPackage.changes || []).find((item) => item.feature === feature);
-
-                          return (
-                            <td
-                              key={studioPackage.slug}
-                              className={
-                                included &&
-                                firstAddedPackage?.slug === studioPackage.slug &&
-                                firstAddedPackage.slug !== "start"
-                                  ? "comparison-new-cell"
-                                  : undefined
-                              }
-                            >
+                        return (
+                          <td
+                            key={studioPackage.slug}
+                            className={
+                              isHighlighted
+                                ? "comparison-new-cell"
+                                : undefined
+                            }
+                          >
+                            {isIcon ? (
                               <span
-                                className={included ? "comparison-check" : "comparison-unavailable"}
+                                className={value === "✓" ? "comparison-check" : "comparison-unavailable"}
                                 role="img"
-                                aria-label={included ? "enthalten" : "nicht enthalten"}
+                                aria-label={value === "✓" ? "enthalten" : "nicht enthalten"}
                               >
-                                {included ? "✓" : "—"}
+                                {value}
                               </span>
-                              {change && <span className="comparison-change-note">{change.note}</span>}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    );
-                  })}
-                  <tr>
-                    <th scope="row">Wartung</th>
-                    <td>Optional ab 20 € pro Monat</td>
-                    <td>Empfohlen ab 40 € pro Monat</td>
-                    <td>Empfohlen ab 80 € pro Monat</td>
+                            ) : value}
+                            {needsFootnote && (
+                              <sup>
+                                <a
+                                  className="comparison-note-reference"
+                                  href={"#fussnote-" + packageComparisonFootnotes[footnoteIndex].id}
+                                  aria-label={"Erklärung zu " + row.title}
+                                >
+                                  {footnoteIndex + 1}
+                                </a>
+                              </sup>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                  <tr className="comparison-price-row">
+                    <th scope="row">Preis</th>
+                    {packages.map((studioPackage) => (
+                      <td key={studioPackage.slug}>
+                        <strong className="comparison-price">ab {studioPackage.priceFrom.toLocaleString("de-DE")} €</strong>
+                        <small className="comparison-price-note">{PRICE_NOTE}</small>
+                      </td>
+                    ))}
                   </tr>
                   <tr className="comparison-booking-row">
                     <th scope="row">Erstgespräch</th>
@@ -204,9 +224,21 @@ export default function Home() {
                 </tbody>
               </table>
             </div>
+            <ol className="comparison-notes" aria-label="Erläuterungen zur Tabelle">
+              {packageComparisonFootnotes.map((footnote) => (
+                <li id={"fussnote-" + footnote.id} key={footnote.id}>
+                  <strong>{footnote.title}:</strong>{" "}
+                  {footnote.variants.map((variant, index) => (
+                    <span key={variant.label}>
+                      {variant.label}: {variant.text}{index < footnote.variants.length - 1 ? " " : ""}
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ol>
           </section>
           <p className="maintenance-note package-maintenance-disclaimer">
-            Hosting und Domain zahlen Sie direkt beim Anbieter.
+            Laufende Wartung, zum Beispiel Updates und Datensicherung, ist nicht im Preis enthalten. Für Termin und Praxis-Plus können Sie sie freiwillig dazubuchen, auf Anfrage. Bei Problemen melden Sie sich bei mir: Fehler von mir behebe ich kostenlos, alles andere rechne ich nach vorheriger Absprache nach Aufwand ab. Hosting und Domain zahlen Sie direkt beim Anbieter.
           </p>
         </section>
         

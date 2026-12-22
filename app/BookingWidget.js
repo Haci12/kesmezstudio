@@ -101,11 +101,10 @@ export default function BookingWidget() {
   const lastAvailableKey = lastAvailableDate ? getDateKey(lastAvailableDate) : "";
   const lastMonthKey = lastAvailableKey.slice(0, 7);
   const calendarDays = getCalendarDays(monthKey);
-  const nextAvailableDate = calendarDays.find(
+  const nextAvailableDate = Object.keys(availability).sort().find(
     (date) =>
-      date &&
       todayKey &&
-      date >= todayKey &&
+      date > todayKey &&
       date <= lastAvailableKey &&
       (availability[date] || []).length > 0,
   );
@@ -160,6 +159,7 @@ export default function BookingWidget() {
           date: selectedDate,
           time: selectedTime,
           privacyAccepted,
+          contact_reference: formData.get("contact_reference"),
         }),
       });
       const result = await response.json();
@@ -194,7 +194,8 @@ export default function BookingWidget() {
         <p className="eyebrow">Kostenlos und unverbindlich kennenlernen</p>
         <h1 className="h2">Lassen Sie uns sprechen.</h1>
         <p className="lead narrow">
-          Wählen Sie eine passende Zeit für ein 45-minütiges Erstgespräch.
+          Wählen Sie eine passende Zeit für ein 45-minütiges Erstgespräch. Buchungen sind
+          ab dem nächsten Tag möglich.
         </p>
       </div>
 
@@ -250,7 +251,7 @@ export default function BookingWidget() {
 
               const available =
                 Boolean(todayKey) &&
-                date >= todayKey &&
+                date > todayKey &&
                 date <= lastAvailableKey &&
                 (availability[date] || []).length > 0;
               const isToday = date === todayKey;
@@ -340,6 +341,7 @@ export default function BookingWidget() {
                   type="button"
                   aria-label={`Nächste freie Zeit am ${nextAvailableLabel} auswählen`}
                   onClick={() => {
+                    setMonthKey(nextAvailableDate.slice(0, 7));
                     setSelectedDate(nextAvailableDate);
                     setSelectedTime("");
                   }}
@@ -389,6 +391,13 @@ export default function BookingWidget() {
               />
             </label>
 
+            <div className="booking-extra-field" aria-hidden="true">
+              <label>
+                Dieses Feld bitte leer lassen
+                <input type="text" name="contact_reference" tabIndex={-1} autoComplete="off" />
+              </label>
+            </div>
+
             <div className="booking-consent">
               <input
                 type="checkbox"
@@ -413,9 +422,9 @@ export default function BookingWidget() {
               {submitting ? "Buchung wird gesendet" : "Erstgespräch buchen"}
             </button>
 
-            {/* TODO: Klären, ob das Gespräch per Video oder Telefon stattfindet. */}
             <p className="booking-note booking-meeting-note">
-              Das Gespräch findet per [TODO: Video/Telefon] statt.
+              Das Gespräch findet per Video (Google Meet) statt. Den Link erhalten Sie vorab per E‑Mail.
+              Auf Wunsch sprechen wir auch telefonisch oder, nach Absprache, persönlich.
             </p>
 
             {!selectedTime ? (

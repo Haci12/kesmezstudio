@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getPackageBySlug, packages } from "../../../lib/packages";
+import { getPackageBySlug, packages, PRICE_NOTE } from "../../../lib/packages";
 
 export function generateStaticParams() {
   return packages.map(({ slug }) => ({ slug }));
@@ -14,7 +14,7 @@ export async function generateMetadata({ params }) {
 
   return {
     title: `Paket ${studioPackage.name} | Kesmez Studio`,
-    description: `${studioPackage.subtitle}. Paket ${studioPackage.name} von Kesmez Studio ab ${studioPackage.priceFrom.toLocaleString("de-DE")} € ${studioPackage.priceNote}.`,
+    description: studioPackage.intro + " (ab " + studioPackage.priceFrom.toLocaleString("de-DE") + " €). " + PRICE_NOTE + ".",
   };
 }
 
@@ -51,7 +51,8 @@ export default async function PackageDetailPage({ params }) {
         <header className="package-detail-heading">
           <p className="eyebrow">Paket {studioPackage.name}</p>
           <h1>{studioPackage.name}</h1>
-          <p className="lead">{studioPackage.subtitle}</p>
+          <p className="lead">{studioPackage.tagline}</p>
+          <p className="package-detail-intro">{studioPackage.intro}</p>
         </header>
 
         <div className="package-detail-layout">
@@ -61,9 +62,18 @@ export default async function PackageDetailPage({ params }) {
               <span>ab </span>
               {studioPackage.priceFrom.toLocaleString("de-DE")} €
             </p>
-            <p className="package-price-note">
-              {studioPackage.priceNote} · {studioPackage.maintenance}
-            </p>
+            <p className="package-price-note">{PRICE_NOTE}</p>
+            {/* TODO: bestätigen, ob die Anbieterkosten im Preis enthalten sind */}
+            {studioPackage.slug !== "start" && (
+              <>
+                <p className="package-provider-cost-note">
+                  Die Kosten für das externe Buchungssystem hängen vom gewählten Anbieter ab.
+                </p>
+                <p className="package-provider-cost-note">
+                  Wartung mit Updates und Datensicherung ist freiwillig und auf Anfrage möglich.
+                </p>
+              </>
+            )}
             <Link className="pill accent package-price-cta" href="/terminbuchung/">
               Kostenloses Erstgespräch buchen
             </Link>
@@ -91,17 +101,14 @@ export default async function PackageDetailPage({ params }) {
                 <h2>Das ist enthalten</h2>
                 {studioPackage.includesFrom && (
                   <p className="package-includes-note">
-                    Alles aus {studioPackage.includesFrom}
-                    {studioPackage.includesFrom === "Buchung" && " (inkl. Start)"}
+                    Alles aus {packages.find((item) => item.slug === studioPackage.includesFrom)?.name}
+                    {studioPackage.includesFrom === "termin" && " (inkl. Start)"}
                   </p>
                 )}
                 <ul className="package-feature-list">
-                  {studioPackage.added.map((feature) => (
-                    <li key={feature}>
-                      {studioPackage.slug !== "start" && (
-                        <span className="new-feature-label">Neu</span>
-                      )}
-                      {feature}
+                  {studioPackage.features.map((feature) => (
+                    <li key={feature.title}>
+                      <strong>{feature.title}:</strong> {feature.benefit}
                     </li>
                   ))}
                 </ul>
@@ -123,16 +130,6 @@ export default async function PackageDetailPage({ params }) {
                   ))}
                 </ol>
               </section>
-<section className="package-info-card">
-  <h2>Wartung</h2>
-  <p>{studioPackage.maintenanceInfo.text}</p>
-  <ul className="package-feature-list">
-    {studioPackage.maintenanceInfo.included.map((item) => (
-      <li key={item}>{item}</li>
-    ))}
-  </ul>
-  <p className="maintenance-note">{studioPackage.maintenanceInfo.note}</p>
-</section>
               <section className="package-info-card">
                 <h2>Für wen passt das?</h2>
                 <p>{studioPackage.audience}</p>
